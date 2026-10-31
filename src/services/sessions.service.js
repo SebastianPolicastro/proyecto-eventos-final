@@ -1,19 +1,12 @@
 import * as usersRepository from '../repositories/users.repository.js';
 import { hashPassword, comparePassword } from '../utils/hash.js';
 import { AppError } from '../utils/AppError.js';
+import { toPublicUser } from '../utils/mappers.js';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD_LENGTH = 8;
 
 const isEmpty = (value) => typeof value !== 'string' || value.trim() === '';
-
-const toPublicUser = (user) => ({
-  id: user._id,
-  first_name: user.first_name,
-  last_name: user.last_name,
-  email: user.email,
-  role: user.role
-});
 
 export const register = async ({ first_name, last_name, email, password }) => {
   if ([first_name, last_name, email, password].some(isEmpty)) {
