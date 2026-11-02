@@ -1,8 +1,8 @@
 # Plataforma de Eventos e Inscripciones
 
-API REST para gestionar eventos e inscripciones. Este proyecto corresponde a Backend II: la base arquitectónica (Pre-entrega 1), el registro seguro de usuarios (Pre-entrega 2), la autenticación con JWT y cookies (Pre-entrega 3), la centralización de la autenticación con Passport.js (Pre-entrega 4), la autorización por roles (Pre-entrega 5) y la entidad de eventos con su lógica de negocio (Pre-entrega 6), organizado por capas y listo para escalar.
+API REST para gestionar eventos e inscripciones. Este proyecto corresponde a Backend II: la base arquitectónica (Pre-entrega 1), el registro seguro de usuarios (Pre-entrega 2), la autenticación con JWT y cookies (Pre-entrega 3), la centralización de la autenticación con Passport.js (Pre-entrega 4), la autorización por roles (Pre-entrega 5), la entidad de eventos con su lógica de negocio (Pre-entrega 6) y los tickets, inscripciones y control de cupos (Pre-entrega 7), organizado por capas y listo para escalar.
 
-**Temática elegida:** plataforma de eventos e inscripciones (con control de cupos y notificaciones en próximas entregas).
+**Temática elegida:** plataforma de eventos e inscripciones, con control de cupos y notificaciones por email.
 
 ## Tecnologías
 
@@ -12,14 +12,15 @@ API REST para gestionar eventos e inscripciones. Este proyecto corresponde a Bac
 - Passport.js (`passport`, `passport-local`, `passport-jwt`)
 - bcrypt (hash de contraseñas)
 - jsonwebtoken (JWT)
+- Nodemailer (emails de confirmación)
 - cookie-parser
 - dotenv
 
 ## Instalación
 
 ```bash
-git clone <https://github.com/SebastianPolicastro/proyecto-eventos-6>
-cd <proyecto-eventos-6>
+git clone <https://github.com/SebastianPolicastro/proyecto-eventos-7>
+cd <proyecto-eventos-7>
 npm install
 ```
 
@@ -40,8 +41,13 @@ En Windows: `copy .env.example .env`.
 | `MONGO_URL`      | URL de conexión a MongoDB (local o Atlas)               |
 | `JWT_SECRET`     | Secreto con el que se firman los JWT                    |
 | `JWT_EXPIRES_IN` | Duración del token (por ejemplo `1h`, `30m`, `7d`)      |
+| `MAIL_HOST`      | Servidor SMTP (por ejemplo `smtp.gmail.com`)            |
+| `MAIL_PORT`      | Puerto SMTP (por ejemplo `587`)                         |
+| `MAIL_USER`      | Usuario de la casilla que envía los emails              |
+| `MAIL_PASS`      | Contraseña de la casilla (en Gmail, una contraseña de aplicación) |
+| `MAIL_FROM`      | Remitente que ven los destinatarios                     |
 
-El archivo `.env` no se sube al repositorio.
+El archivo `.env` no se sube al repositorio. Si las variables `MAIL_*` no están configuradas, las inscripciones se crean igual y el servidor avisa por consola que no se envió el email.
 
 ## Cómo ejecutar
 
@@ -66,27 +72,35 @@ proyecto-eventos/
 │   │   └── passport.config.js       # estrategias de Passport (register, login, current)
 │   ├── routes/
 │   │   ├── health.router.js
-│   │   ├── events.router.js         # aplica auth y authorize en las rutas protegidas
+│   │   ├── events.router.js
+│   │   ├── eventTickets.router.js   # tickets de un evento (/api/events/:eid/tickets)
+│   │   ├── tickets.router.js        # mis tickets y cancelación (/api/tickets)
 │   │   ├── sessions.router.js
-│   │   └── users.router.js          # ruta administrativa
+│   │   └── users.router.js
 │   ├── controllers/                 # solo manejan request y response
 │   │   ├── health.controller.js
 │   │   ├── events.controller.js
+│   │   ├── tickets.controller.js
 │   │   ├── sessions.controller.js
 │   │   └── users.controller.js
 │   ├── services/                    # lógica de negocio y validaciones
 │   │   ├── events.service.js
+│   │   ├── tickets.service.js       # reglas de inscripción, cupos y cancelación
+│   │   ├── mail.service.js          # envío de emails con Nodemailer
 │   │   ├── sessions.service.js
 │   │   └── users.service.js
 │   ├── repositories/
 │   │   ├── events.repository.js
+│   │   ├── tickets.repository.js
 │   │   └── users.repository.js
 │   ├── dao/                         # acceso a los datos
 │   │   ├── events.dao.js
+│   │   ├── tickets.dao.js
 │   │   └── users.dao.js
 │   ├── models/
 │   │   ├── User.js
-│   │   └── Event.js
+│   │   ├── Event.js
+│   │   └── Ticket.js
 │   ├── middlewares/
 │   │   ├── passport.middleware.js   # ejecuta una estrategia de Passport como middleware
 │   │   ├── auth.middleware.js       # autenticación: valida el JWT de la cookie (401)
@@ -95,7 +109,8 @@ proyecto-eventos/
 │   └── utils/
 │       ├── hash.js                  # bcrypt (hash y comparación)
 │       ├── jwt.js                   # firma del JWT
-│       ├── mappers.js               # arma las respuestas públicas (sin contraseña)
+│       ├── reservationCode.js       # generador de códigos de reserva
+│       ├── mappers.js               # arma las respuestas públicas (sin datos sensibles)
 │       ├── asyncHandler.js          # deriva los errores async al manejador de errores
 │       └── AppError.js              # error con código HTTP
 ├── .env.example
@@ -126,21 +141,26 @@ Las estrategias se registran desde un único objeto en `passport.config.js`, as�
 
 | Rol         | Descripción |
 |-------------|-------------|
-| `user`      | Rol por defecto. Puede consultar los eventos publicados |
-| `organizer` | Puede crear eventos y modificar o cancelar los propios |
-| `admin`     | Puede modificar cualquier evento y ver todos los usuarios |
+| `user`      | Rol por defecto. Puede consultar eventos e inscribirse |
+| `organizer` | Puede crear eventos, modificar o cancelar los propios y ver las inscripciones de sus eventos |
+| `admin`     | Puede modificar cualquier evento, ver todos los usuarios y las inscripciones de cualquier evento |
 
 El registro público siempre crea usuarios con rol `user`: el campo `role` del body se ignora. Los roles `organizer` y `admin` se asignan modificando el campo `role` del usuario directamente en la base de datos. Como el rol viaja dentro del JWT, el usuario tiene que volver a hacer login para que el cambio tenga efecto.
 
 ### Matriz de permisos
 
-| Acción                               | user | organizer | admin |
-|--------------------------------------|:----:|:---------:|:-----:|
-| Consultar eventos publicados         |  ✅  |    ✅     |  ✅   |
-| Crear eventos                        |  ❌  |    ✅     |  ✅   |
-| Modificar o cancelar eventos propios |  ❌  |    ✅     |  ✅   |
-| Modificar cualquier evento           |  ❌  |    ❌     |  ✅   |
-| Ver todos los usuarios               |  ❌  |    ❌     |  ✅   |
+| Acción                                      | user | organizer | admin |
+|---------------------------------------------|:----:|:---------:|:-----:|
+| Consultar eventos publicados                |  ✅  |    ✅     |  ✅   |
+| Inscribirse a un evento                     |  ✅  |    ✅     |  ✅   |
+| Ver y cancelar los tickets propios          |  ✅  |    ✅     |  ✅   |
+| Crear eventos                               |  ❌  |    ✅     |  ✅   |
+| Modificar o cancelar eventos propios        |  ❌  |    ✅     |  ✅   |
+| Ver las inscripciones de sus eventos        |  ❌  |    ✅     |  ✅   |
+| Modificar cualquier evento                  |  ❌  |    ❌     |  ✅   |
+| Ver las inscripciones de cualquier evento   |  ❌  |    ❌     |  ✅   |
+| Cancelar el ticket de otro usuario          |  ❌  |    ❌     |  ✅   |
+| Ver todos los usuarios                      |  ❌  |    ❌     |  ✅   |
 
 ### Middlewares
 
@@ -153,7 +173,7 @@ El registro público siempre crea usuarios con rol `user`: el campo `role` del b
 | Código | Significado | Cuándo ocurre |
 |--------|-------------|---------------|
 | 401    | No autenticado: no hay sesión válida | Sin cookie, o con un token inválido o expirado |
-| 403    | Autenticado, pero sin permisos | Hay sesión, pero el rol no alcanza o el evento es de otro organizer |
+| 403    | Autenticado, pero sin permisos | Hay sesión, pero el rol no alcanza o el recurso es de otro usuario |
 
 ## Eventos
 
@@ -181,7 +201,7 @@ El registro público siempre crea usuarios con rol `user`: el campo `role` del b
 - Los eventos cancelados no pueden modificarse (409).
 - Los eventos no se eliminan: cancelar es pasar el estado a `cancelled`.
 - Transiciones de estado permitidas: `draft → published | cancelled` y `published → cancelled | finished`. Un evento cancelado o finalizado no se puede publicar.
-- Los eventos en `draft` no son públicos: solo los ven su organizer y los admin. Para el resto responden como si no existieran (404 por id, y no aparecen en el listado).
+- Los eventos en `draft` no son públicos: solo los ven su organizer y los admin. Para el resto responden como si no existieran.
 - Las validaciones de negocio viven en `events.service.js`, no en las rutas ni en los controllers.
 
 ### Filtros, paginación y ordenamiento de GET /api/events
@@ -199,6 +219,54 @@ El registro público siempre crea usuarios con rol `user`: el campo `role` del b
 
 Los filtros se pueden combinar: `GET /api/events?status=published&category=workshop&page=2&limit=5`.
 
+## Tickets e inscripciones
+
+### Modelo Ticket
+
+| Campo             | Tipo     | Detalle |
+|-------------------|----------|---------|
+| `user`            | ObjectId | Referencia al `User` que se inscribió. Se toma de la sesión |
+| `event`           | ObjectId | Referencia al `Event`. Sin objetos embebidos |
+| `status`          | String   | `confirmed`, `pending` o `cancelled` |
+| `quantity`        | Number   | Cantidad de entradas. Entero mayor a 0 (por defecto 1) |
+| `reservationCode` | String   | Código único de la reserva (por ejemplo `TKT-1A2B3C4D`) |
+| `cancelledAt`     | Date     | Fecha de cancelación (`null` si sigue activo) |
+| `createdAt`       | Date     | Fecha de creación |
+
+### Estados del ticket
+
+| Estado      | Significado | ¿Ocupa cupo? |
+|-------------|-------------|:------------:|
+| `confirmed` | Inscripción confirmada. Es el estado al que pasa toda inscripción exitosa | Sí |
+| `pending`   | Reservado para flujos futuros (por ejemplo, pagos) | Sí |
+| `cancelled` | Inscripción cancelada | No |
+
+### Flujo de inscripción
+
+`POST /api/events/:eid/tickets` valida en este orden (todo en `tickets.service.js`):
+
+1. El evento existe (si no, 404).
+2. `quantity` es un entero mayor a 0 (si no se envía, vale 1). Si es inválido, 400.
+3. El evento está `published`, no está cancelado ni finalizado y su fecha no pasó (si no, 409).
+4. El usuario no tiene ya un ticket activo para ese evento (si lo tiene, 409).
+5. Hay cupos disponibles para la cantidad pedida (si no, 409 con el detalle).
+
+Si todo está bien, se crea el ticket `confirmed` con su código de reserva y se envía un email de confirmación al usuario.
+
+### Regla de cupos
+
+- Cupos ocupados = suma de `quantity` de los tickets `confirmed` y `pending` del evento.
+- Cupos disponibles = `capacity` del evento menos los cupos ocupados.
+- Los tickets `cancelled` no cuentan: al cancelar, el cupo queda libre automáticamente.
+- Los tickets nunca se eliminan: cancelar cambia el estado a `cancelled` y registra `cancelledAt`.
+- Regla de duplicados: un usuario puede tener una sola inscripción activa por evento. Si cancela, puede volver a inscribirse.
+
+El cupo se calcula en el momento de inscribirse. Ante inscripciones simultáneas por el último lugar, una solución más robusta sería usar transacciones, queda como mejora futura.
+
+### Notificaciones por email
+
+Al confirmarse una inscripción se envía un email (Nodemailer) con el evento, la fecha, el lugar, la cantidad y el código de reserva. Las credenciales se leen de las variables `MAIL_HOST`, `MAIL_PORT`, `MAIL_USER`, `MAIL_PASS` y `MAIL_FROM`. Si el envío falla, la inscripción no se revierte: el error se registra en la consola del servidor.
+
 ## Rutas disponibles
 
 | Método | Ruta                          | Descripción                                          | Acceso |
@@ -209,6 +277,10 @@ Los filtros se pueden combinar: `GET /api/events?status=published&category=works
 | GET    | `/api/events/:id`             | Devuelve un evento                                   | Público |
 | PUT    | `/api/events/:id`             | Modifica un evento                                   | Dueño del evento o admin |
 | PATCH  | `/api/events/:id/status`      | Cambia el estado de un evento                        | Dueño del evento o admin |
+| POST   | `/api/events/:eid/tickets`    | Inscribe al usuario al evento                        | Autenticados |
+| GET    | `/api/events/:eid/tickets`    | Lista las inscripciones de un evento                 | organizer (dueño del evento) o admin |
+| GET    | `/api/tickets/my-tickets`     | Lista los tickets del usuario autenticado            | Autenticados |
+| PATCH  | `/api/tickets/:tid/cancel`    | Cancela un ticket                                    | Dueño del ticket o admin |
 | GET    | `/api/users`                  | Lista todos los usuarios                             | admin |
 | POST   | `/api/sessions/register`      | Registro de usuarios                                 | Público |
 | POST   | `/api/sessions/login`         | Login, guarda el JWT en la cookie `currentUser`      | Público |
@@ -302,7 +374,7 @@ Respuesta `404` si el evento no existe:
 
 ### PUT /api/events/:id
 
-Requiere cookie y rol `organizer` o `admin`. Modifica los campos `title`, `description`, `category`, `date`, `location`, `capacity` y `price` que lleguen en el body. El estado se cambia con la ruta de estado.
+Requiere cookie y rol `organizer` o `admin`. Modifica los campos `title`, `description`, `category`, `date`, `location`, `capacity` y `price` que lleguen en el body.
 
 Request:
 
@@ -329,6 +401,100 @@ Request:
 ```
 
 Respuesta `200` con el evento actualizado. Devuelve `400` si el estado no es válido y `409` si la transición no está permitida (por ejemplo, publicar un evento finalizado).
+
+### POST /api/events/:eid/tickets
+
+Requiere cookie (cualquier rol). Campo del body: `quantity` (opcional, entero mayor a 0, por defecto 1).
+
+Request:
+
+```json
+{ "quantity": 2 }
+```
+
+Respuesta `201` (además se envía el email de confirmación):
+
+```json
+{
+  "status": "success",
+  "payload": {
+    "id": "7770...",
+    "reservationCode": "TKT-1A2B3C4D",
+    "status": "confirmed",
+    "quantity": 2,
+    "createdAt": "2026-11-02T20:00:00.000Z",
+    "cancelledAt": null,
+    "user": "665f2a...",
+    "event": "6690..."
+  }
+}
+```
+
+Otras respuestas:
+
+- `400`: `quantity` inválida.
+- `401`: sin sesión.
+- `404`: el evento no existe.
+- `409`: el evento no está publicado, está cancelado o finalizó; el usuario ya tiene una inscripción activa; o no hay cupos suficientes.
+
+Ejemplo de `409` por falta de cupos:
+
+```json
+{ "status": "error", "message": "No hay cupos suficientes: pediste 4 y quedan 3 disponibles" }
+```
+
+### GET /api/tickets/my-tickets
+
+Requiere cookie. Devuelve solo los tickets del usuario autenticado, con los datos del evento (`title`, `date`, `location`). Respuesta `200`:
+
+```json
+{
+  "status": "success",
+  "payload": [
+    {
+      "id": "7770...",
+      "reservationCode": "TKT-1A2B3C4D",
+      "status": "confirmed",
+      "quantity": 2,
+      "createdAt": "2026-11-02T20:00:00.000Z",
+      "cancelledAt": null,
+      "event": { "id": "6690...", "title": "Taller de Node", "date": "2027-03-15T00:00:00.000Z", "location": "Buenos Aires" }
+    }
+  ]
+}
+```
+
+### GET /api/events/:eid/tickets
+
+Requiere cookie y rol `organizer` o `admin`. Un organizer solo puede ver los eventos propios. Cada ticket incluye nombre y email del inscripto (nunca la contraseña ni el rol). Respuesta `200`:
+
+```json
+{
+  "status": "success",
+  "payload": [
+    {
+      "id": "7770...",
+      "reservationCode": "TKT-1A2B3C4D",
+      "status": "confirmed",
+      "quantity": 2,
+      "createdAt": "2026-11-02T20:00:00.000Z",
+      "cancelledAt": null,
+      "user": { "id": "665f2a...", "first_name": "Ana", "last_name": "Pérez", "email": "ana@mail.com" }
+    }
+  ]
+}
+```
+
+Otras respuestas: `401` sin sesión, `403` para `user` o para un organizer de otro evento, y `404` si el evento no existe.
+
+### PATCH /api/tickets/:tid/cancel
+
+Requiere cookie. Solo el dueño del ticket o un admin. Cambia el estado a `cancelled` y registra `cancelledAt`; el cupo queda libre. Respuesta `200` con el ticket actualizado. Otras respuestas:
+
+- `401`: sin sesión.
+- `403`: el ticket es de otro usuario.
+- `404`: el ticket no existe.
+- `409`: el ticket ya estaba cancelado.
 
 ### GET /api/users
 
@@ -439,13 +605,12 @@ Respuesta `200`:
 
 ## Cómo probar
 
-1. Tener MongoDB disponible y las variables configuradas en el `.env`.
+1. Tener MongoDB disponible y las variables configuradas en el `.env` (incluidas las de email).
 2. Levantar el servidor con `npm start` (debe mostrar `Conectado a MongoDB`).
-3. Registrar tres usuarios y cambiar el `role` de dos de ellos a `organizer` y `admin` en la base. Volver a hacer login con cada uno.
+3. Registrar los usuarios necesarios y cambiar el `role` de dos de ellos a `organizer` y `admin` en la base. Volver a hacer login con cada uno.
 4. Usar Postman o Thunder Client, que guardan la cookie automáticamente entre requests.
 5. Casos a verificar:
-   - Crear un evento con rol `user` (403), con fecha pasada (400) y con `capacity: 0` (400).
-   - Un organizer modificando un evento propio (200) y uno ajeno (403), y un admin modificando el evento de otro organizer (200).
-   - Cambiar el estado de un evento ya cancelado (409).
-   - Listar con filtros: `GET /api/events?status=published&category=workshop&page=2&limit=5`.
-   - Consultar un evento inexistente (404).
+   - Inscripción exitosa (201) y email recibido; inscripción sin sesión (401); a un evento inexistente (404); a un evento cancelado o finalizado (409).
+   - Inscripción sin cupo suficiente (409) y inscripción duplicada activa (409).
+   - Cancelación propia y nueva inscripción usando el cupo liberado; cancelación del ticket de otro usuario (403).
+   - `GET /api/events/:eid/tickets` como `user` (403) y como organizer de otro evento (403).
