@@ -1,6 +1,12 @@
 import * as eventsDao from '../dao/events.dao.js';
 
-export const getPublished = () => eventsDao.getPublished();
+export const list = async (filter, options) => {
+  const [events, total] = await Promise.all([
+    eventsDao.find(filter, options),
+    eventsDao.count(filter)
+  ]);
+  return { events, total };
+};
 
 export const getById = (id) => eventsDao.findById(id);
 

@@ -1,6 +1,9 @@
-import { Event, EVENT_STATUS } from '../models/Event.js';
+import { Event } from '../models/Event.js';
 
-export const getPublished = () => Event.find({ status: EVENT_STATUS.PUBLISHED });
+export const find = (filter, { sort, skip, limit }) =>
+  Event.find(filter).sort(sort).skip(skip).limit(limit);
+
+export const count = (filter) => Event.countDocuments(filter);
 
 export const findById = (id) => Event.findById(id);
 
