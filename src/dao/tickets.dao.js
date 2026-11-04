@@ -1,34 +1,51 @@
 import mongoose from 'mongoose';
-import { Ticket, ACTIVE_TICKET_STATUSES } from '../models/Ticket.js';
+import { Ticket } from '../models/Ticket.js';
 
-export const create = (ticketData) => Ticket.create(ticketData);
+const ID_FIELDS = ['event', 'user'];
 
-export const findById = (id) => Ticket.findById(id);
+export class TicketDAO {
+  findById(id) {
+    return Ticket.findById(id);
+  }
 
-export const findActiveByUserAndEvent = (userId, eventId) =>
-  Ticket.findOne({ user: userId, event: eventId, status: { $in: ACTIVE_TICKET_STATUSES } });
+  findOne(filter) {
+    return Ticket.findOne(filter);
+  }
 
-export const sumActiveQuantity = async (eventId) => {
-  const [result] = await Ticket.aggregate([
-    {
-      $match: {
-        event: new mongoose.Types.ObjectId(String(eventId)),
-        status: { $in: ACTIVE_TICKET_STATUSES }
+  find(filter = {}, { sort, populate } = {}) {
+    let query = Ticket.find(filter);
+    if (populate) query = query.populate(populate);
+    if (sort) query = query.sort(sort);
+    return query;
+  }
+
+  create(data) {
+    return Ticket.create(data);
+  }
+
+  update(id, data) {
+    return Ticket.findByIdAndUpdate(id, data, { new: true });
+  }
+
+  count(filter = {}) {
+    return Ticket.countDocuments(filter);
+  }
+
+  async sumQuantity(filter) {
+    const match = { ...filter };
+    ID_FIELDS.forEach((field) => {
+      if (match[field] !== undefined) {
+        match[field] = new mongoose.Types.ObjectId(String(match[field]));
       }
-    },
-    { $group: { _id: null, total: { $sum: '$quantity' } } }
-  ]);
+    });
 
-  return result?.total ?? 0;
-};
+    const [result] = await Ticket.aggregate([
+      { $match: match },
+      { $group: { _id: null, total: { $sum: '$quantity' } } }
+    ]);
 
-export const findByUser = (userId) =>
-  Ticket.find({ user: userId }).populate('event', 'title date location').sort({ createdAt: -1 });
+    return result?.total ?? 0;
+  }
+}
 
-export const findByEvent = (eventId) =>
-  Ticket.find({ event: eventId })
-    .populate('user', 'first_name last_name email')
-    .sort({ createdAt: -1 });
-
-export const updateById = (id, ticketData) =>
-  Ticket.findByIdAndUpdate(id, ticketData, { new: true });
+export const ticketDAO = new TicketDAO();

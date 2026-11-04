@@ -1,16 +1,54 @@
-import * as ticketsDao from '../dao/tickets.dao.js';
+import { ticketDAO } from '../dao/tickets.dao.js';
+import { ACTIVE_TICKET_STATUSES, TICKET_STATUS } from '../config/statuses.js';
 
-export const createTicket = (ticketData) => ticketsDao.create(ticketData);
+export class TicketRepository {
+  constructor(dao) {
+    this.dao = dao;
+  }
 
-export const getById = (id) => ticketsDao.findById(id);
+  findById(id) {
+    return this.dao.findById(id);
+  }
 
-export const getActiveByUserAndEvent = (userId, eventId) =>
-  ticketsDao.findActiveByUserAndEvent(userId, eventId);
+  findActiveByUserAndEvent(userId, eventId) {
+    return this.dao.findOne({
+      user: userId,
+      event: eventId,
+      status: { $in: ACTIVE_TICKET_STATUSES }
+    });
+  }
 
-export const countReservedSeats = (eventId) => ticketsDao.sumActiveQuantity(eventId);
+  countReservedSeats(eventId) {
+    return this.dao.sumQuantity({ event: eventId, status: { $in: ACTIVE_TICKET_STATUSES } });
+  }
 
-export const getByUser = (userId) => ticketsDao.findByUser(userId);
+  findByUser(userId) {
+    return this.dao.find(
+      { user: userId },
+      {
+        populate: { path: 'event', select: 'title date location' },
+        sort: { createdAt: -1 }
+      }
+    );
+  }
 
-export const getByEvent = (eventId) => ticketsDao.findByEvent(eventId);
+  findByEvent(eventId) {
+    return this.dao.find(
+      { event: eventId },
+      {
+        populate: { path: 'user', select: 'first_name last_name email' },
+        sort: { createdAt: -1 }
+      }
+    );
+  }
 
-export const updateTicket = (id, ticketData) => ticketsDao.updateById(id, ticketData);
+  createTicket(ticketData) {
+    return this.dao.create(ticketData);
+  }
+
+  cancelTicket(id) {
+    return this.dao.update(id, { status: TICKET_STATUS.CANCELLED, cancelledAt: new Date() });
+  }
+}
+
+export const ticketRepository = new TicketRepository(ticketDAO);

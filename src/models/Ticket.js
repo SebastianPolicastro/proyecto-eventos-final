@@ -1,12 +1,5 @@
 import mongoose from 'mongoose';
-
-export const TICKET_STATUS = {
-  CONFIRMED: 'confirmed',
-  PENDING: 'pending',
-  CANCELLED: 'cancelled'
-};
-
-export const ACTIVE_TICKET_STATUSES = [TICKET_STATUS.CONFIRMED, TICKET_STATUS.PENDING];
+import { TICKET_STATUS } from '../config/statuses.js';
 
 const ticketSchema = new mongoose.Schema(
   {

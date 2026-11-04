@@ -1,7 +1,29 @@
 import { User } from '../models/User.js';
 
-export const findByEmail = (email) => User.findOne({ email });
+export class UserDAO {
+  findById(id) {
+    return User.findById(id);
+  }
 
-export const create = (userData) => User.create(userData);
+  findOne(filter) {
+    return User.findOne(filter);
+  }
 
-export const getAll = () => User.find();
+  find(filter = {}) {
+    return User.find(filter);
+  }
+
+  create(data) {
+    return User.create(data);
+  }
+
+  update(id, data) {
+    return User.findByIdAndUpdate(id, data, { new: true, runValidators: true });
+  }
+
+  count(filter = {}) {
+    return User.countDocuments(filter);
+  }
+}
+
+export const userDAO = new UserDAO();

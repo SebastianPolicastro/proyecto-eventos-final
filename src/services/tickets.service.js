@@ -1,13 +1,12 @@
-import mongoose from 'mongoose';
-import * as ticketsRepository from '../repositories/tickets.repository.js';
-import * as eventsRepository from '../repositories/events.repository.js';
+import { ticketRepository } from '../repositories/tickets.repository.js';
+import { eventRepository } from '../repositories/events.repository.js';
 import { sendEnrollmentConfirmation } from './mail.service.js';
-import { EVENT_STATUS } from '../models/Event.js';
-import { TICKET_STATUS } from '../models/Ticket.js';
+import { EVENT_STATUS, TICKET_STATUS } from '../config/statuses.js';
 import { ROLES } from '../config/roles.js';
 import { AppError } from '../utils/AppError.js';
+import { isValidId } from '../utils/isValidId.js';
 import { generateReservationCode } from '../utils/reservationCode.js';
-import { toPublicTicket, toMyTicket, toAttendeeTicket } from '../utils/mappers.js';
+import { logger } from '../utils/logger.js';
 
 const DEFAULT_QUANTITY = 1;
 
@@ -15,11 +14,11 @@ const isAdmin = (user) => user.role === ROLES.ADMIN;
 const isEventOrganizer = (event, user) => String(event.organizer) === user.id;
 
 const findEvent = async (eventId) => {
-  if (!mongoose.isValidObjectId(eventId)) {
+  if (!isValidId(eventId)) {
     throw new AppError('Evento no encontrado', 404);
   }
 
-  const event = await eventsRepository.getById(eventId);
+  const event = await eventRepository.findById(eventId);
   if (!event) {
     throw new AppError('Evento no encontrado', 404);
   }
@@ -28,11 +27,11 @@ const findEvent = async (eventId) => {
 };
 
 const findTicket = async (ticketId) => {
-  if (!mongoose.isValidObjectId(ticketId)) {
+  if (!isValidId(ticketId)) {
     throw new AppError('Ticket no encontrado', 404);
   }
 
-  const ticket = await ticketsRepository.getById(ticketId);
+  const ticket = await ticketRepository.findById(ticketId);
   if (!ticket) {
     throw new AppError('Ticket no encontrado', 404);
   }
@@ -68,7 +67,7 @@ const assertEventOpenForEnrollment = (event, user) => {
 };
 
 const assertSeatsAvailable = async (event, quantity) => {
-  const reserved = await ticketsRepository.countReservedSeats(event._id);
+  const reserved = await ticketRepository.countReservedSeats(event._id);
   const available = Math.max(event.capacity - reserved, 0);
 
   if (available === 0) {
@@ -87,7 +86,7 @@ const notifyEnrollment = async (user, event, ticket) => {
   try {
     await sendEnrollmentConfirmation({ to: user.email, event, ticket });
   } catch (error) {
-    console.error('No se pudo enviar el email de confirmación:', error.message);
+    logger.error('No se pudo enviar el email de confirmación:', error.message);
   }
 };
 
@@ -97,14 +96,14 @@ export const createTicket = async (eventId, body, user) => {
 
   assertEventOpenForEnrollment(event, user);
 
-  const activeTicket = await ticketsRepository.getActiveByUserAndEvent(user.id, event._id);
+  const activeTicket = await ticketRepository.findActiveByUserAndEvent(user.id, event._id);
   if (activeTicket) {
     throw new AppError('Ya tenés una inscripción activa para este evento', 409);
   }
 
   await assertSeatsAvailable(event, quantity);
 
-  const ticket = await ticketsRepository.createTicket({
+  const ticket = await ticketRepository.createTicket({
     user: user.id,
     event: event._id,
     quantity,
@@ -114,13 +113,10 @@ export const createTicket = async (eventId, body, user) => {
 
   await notifyEnrollment(user, event, ticket);
 
-  return toPublicTicket(ticket);
+  return ticket;
 };
 
-export const getMyTickets = async (user) => {
-  const tickets = await ticketsRepository.getByUser(user.id);
-  return tickets.map(toMyTicket);
-};
+export const getMyTickets = (user) => ticketRepository.findByUser(user.id);
 
 export const getEventTickets = async (eventId, user) => {
   const event = await findEvent(eventId);
@@ -129,8 +125,7 @@ export const getEventTickets = async (eventId, user) => {
     throw new AppError('No tenés permisos para ver las inscripciones de este evento', 403);
   }
 
-  const tickets = await ticketsRepository.getByEvent(event._id);
-  return tickets.map(toAttendeeTicket);
+  return ticketRepository.findByEvent(event._id);
 };
 
 export const cancelTicket = async (ticketId, user) => {
@@ -144,10 +139,5 @@ export const cancelTicket = async (ticketId, user) => {
     throw new AppError('El ticket ya está cancelado', 409);
   }
 
-  const cancelledTicket = await ticketsRepository.updateTicket(ticketId, {
-    status: TICKET_STATUS.CANCELLED,
-    cancelledAt: new Date()
-  });
-
-  return toPublicTicket(cancelledTicket);
+  return ticketRepository.cancelTicket(ticketId);
 };

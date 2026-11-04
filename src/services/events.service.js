@@ -1,9 +1,8 @@
-import mongoose from 'mongoose';
-import * as eventsRepository from '../repositories/events.repository.js';
-import { EVENT_STATUS } from '../models/Event.js';
+import { eventRepository } from '../repositories/events.repository.js';
+import { EVENT_STATUS } from '../config/statuses.js';
 import { ROLES } from '../config/roles.js';
 import { AppError } from '../utils/AppError.js';
-import { toPublicEvent } from '../utils/mappers.js';
+import { isValidId } from '../utils/isValidId.js';
 
 const TEXT_FIELDS = ['title', 'description', 'category', 'location'];
 const REQUIRED_FIELDS = [...TEXT_FIELDS, 'date', 'capacity'];
@@ -25,7 +24,6 @@ const STATUS_TRANSITIONS = {
 const isEmpty = (value) => typeof value !== 'string' || value.trim() === '';
 const isAdmin = (user) => user?.role === ROLES.ADMIN;
 const isOwner = (event, user) => Boolean(user) && String(event.organizer) === user.id;
-const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 const pickFields = (body) => {
   const fields = {};
@@ -70,11 +68,11 @@ const validateFields = (fields) => {
 };
 
 const findEvent = async (id) => {
-  if (!mongoose.isValidObjectId(id)) {
+  if (!isValidId(id)) {
     throw new AppError('Evento no encontrado', 404);
   }
 
-  const event = await eventsRepository.getById(id);
+  const event = await eventRepository.findById(id);
   if (!event) {
     throw new AppError('Evento no encontrado', 404);
   }
@@ -137,67 +135,53 @@ const buildSort = (sort = 'date') => {
     throw new AppError(`El campo de ordenamiento debe ser uno de: ${SORTABLE_FIELDS.join(', ')}`, 400);
   }
 
-  return { [field]: direction, _id: 1 };
+  return { field, direction };
 };
 
 const buildVisibility = (user) => {
-  if (isAdmin(user)) return null;
-
-  const notDraft = { status: { $ne: EVENT_STATUS.DRAFT } };
-  return user ? { $or: [notDraft, { organizer: user.id }] } : notDraft;
+  if (isAdmin(user)) return { drafts: 'all' };
+  return user ? { drafts: 'own', userId: user.id } : { drafts: 'none' };
 };
 
-const buildFilter = (query, user) => {
-  const conditions = [];
+const buildCriteria = (query, user) => {
+  const criteria = { visibility: buildVisibility(user) };
 
   if (query.status !== undefined) {
     const status = readString(query.status, 'status');
     if (!Object.values(EVENT_STATUS).includes(status)) {
       throw new AppError(`El estado debe ser uno de: ${Object.values(EVENT_STATUS).join(', ')}`, 400);
     }
-    conditions.push({ status });
+    criteria.status = status;
   }
 
   if (query.category !== undefined) {
-    const category = escapeRegex(readString(query.category, 'category'));
-    conditions.push({ category: { $regex: `^${category}$`, $options: 'i' } });
+    criteria.category = readString(query.category, 'category');
   }
 
   if (query.location !== undefined) {
-    const location = escapeRegex(readString(query.location, 'location'));
-    conditions.push({ location: { $regex: location, $options: 'i' } });
+    criteria.location = readString(query.location, 'location');
   }
 
-  const dateRange = {};
-  if (query.dateFrom !== undefined) dateRange.$gte = readDate(query.dateFrom, 'dateFrom');
-  if (query.dateTo !== undefined) dateRange.$lte = readDate(query.dateTo, 'dateTo', { endOfDay: true });
-  if (Object.keys(dateRange).length > 0) conditions.push({ date: dateRange });
+  if (query.dateFrom !== undefined) {
+    criteria.dateFrom = readDate(query.dateFrom, 'dateFrom');
+  }
 
-  const visibility = buildVisibility(user);
-  if (visibility) conditions.push(visibility);
+  if (query.dateTo !== undefined) {
+    criteria.dateTo = readDate(query.dateTo, 'dateTo', { endOfDay: true });
+  }
 
-  return conditions.length > 0 ? { $and: conditions } : {};
+  return criteria;
 };
 
 export const listEvents = async (query, user) => {
   const page = readPositiveInt(query.page, 'page', DEFAULT_PAGE);
   const limit = Math.min(readPositiveInt(query.limit, 'limit', DEFAULT_LIMIT), MAX_LIMIT);
-  const filter = buildFilter(query, user);
+  const criteria = buildCriteria(query, user);
   const sort = buildSort(query.sort);
 
-  const { events, total } = await eventsRepository.list(filter, {
-    sort,
-    skip: (page - 1) * limit,
-    limit
-  });
+  const { events, total } = await eventRepository.findEvents(criteria, { sort, page, limit });
 
-  return {
-    data: events.map(toPublicEvent),
-    page,
-    limit,
-    total,
-    totalPages: Math.ceil(total / limit)
-  };
+  return { data: events, page, limit, total, totalPages: Math.ceil(total / limit) };
 };
 
 export const getEventById = async (id, user) => {
@@ -207,7 +191,7 @@ export const getEventById = async (id, user) => {
     throw new AppError('Evento no encontrado', 404);
   }
 
-  return toPublicEvent(event);
+  return event;
 };
 
 export const createEvent = async (body, user) => {
@@ -224,8 +208,7 @@ export const createEvent = async (body, user) => {
     throw new AppError('Al crear un evento el estado solo puede ser draft o published', 400);
   }
 
-  const event = await eventsRepository.createEvent({ ...fields, status, organizer: user.id });
-  return toPublicEvent(event);
+  return eventRepository.createEvent({ ...fields, status, organizer: user.id });
 };
 
 export const updateEvent = async (id, body, user) => {
@@ -238,8 +221,7 @@ export const updateEvent = async (id, body, user) => {
 
   validateFields(fields);
 
-  const updatedEvent = await eventsRepository.updateEvent(id, fields);
-  return toPublicEvent(updatedEvent);
+  return eventRepository.updateEvent(id, fields);
 };
 
 export const changeEventStatus = async (id, body, user) => {
@@ -258,6 +240,5 @@ export const changeEventStatus = async (id, body, user) => {
     throw new AppError(message, 409);
   }
 
-  const updatedEvent = await eventsRepository.updateEvent(id, { status });
-  return toPublicEvent(updatedEvent);
+  return eventRepository.updateStatus(id, status);
 };

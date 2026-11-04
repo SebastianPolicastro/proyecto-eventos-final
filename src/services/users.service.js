@@ -1,7 +1,3 @@
-import * as usersRepository from '../repositories/users.repository.js';
-import { toPublicUser } from '../utils/mappers.js';
+import { userRepository } from '../repositories/users.repository.js';
 
-export const getUsers = async () => {
-  const users = await usersRepository.getAll();
-  return users.map(toPublicUser);
-};
+export const getUsers = () => userRepository.findAll();

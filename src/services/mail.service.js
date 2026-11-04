@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer';
 import { env } from '../config/env.js';
+import { logger } from '../utils/logger.js';
 
 const TIME_ZONE = 'America/Argentina/Buenos_Aires';
 
@@ -33,7 +34,7 @@ const formatDate = (date) =>
 
 export const sendEnrollmentConfirmation = async ({ to, event, ticket }) => {
   if (!isConfigured()) {
-    console.warn('El envío de emails no está configurado: no se envió la confirmación');
+    logger.warn('El envío de emails no está configurado: no se envió la confirmación');
     return false;
   }
 

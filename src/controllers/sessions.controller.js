@@ -1,5 +1,6 @@
 import { signToken } from '../utils/jwt.js';
 import { env } from '../config/env.js';
+import { UserDTO, CurrentUserDTO } from '../dto/user.dto.js';
 
 const COOKIE_NAME = 'currentUser';
 
@@ -10,12 +11,11 @@ const cookieOptions = {
 };
 
 export const register = (req, res) => {
-  res.status(201).json({ status: 'success', payload: req.user });
+  res.status(201).json({ status: 'success', payload: new UserDTO(req.user) });
 };
 
 export const login = (req, res) => {
-  const { id, email, role } = req.user;
-  const token = signToken({ id, email, role });
+  const token = signToken({ ...new CurrentUserDTO(req.user) });
 
   res
     .cookie(COOKIE_NAME, token, { ...cookieOptions, maxAge: 3600000 })
@@ -24,8 +24,7 @@ export const login = (req, res) => {
 };
 
 export const current = (req, res) => {
-  const { id, email, role } = req.user;
-  res.status(200).json({ status: 'success', payload: { id, email, role } });
+  res.status(200).json({ status: 'success', payload: new CurrentUserDTO(req.user) });
 };
 
 export const logout = (req, res) => {

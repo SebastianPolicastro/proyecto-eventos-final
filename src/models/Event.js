@@ -1,11 +1,5 @@
 import mongoose from 'mongoose';
-
-export const EVENT_STATUS = {
-  DRAFT: 'draft',
-  PUBLISHED: 'published',
-  CANCELLED: 'cancelled',
-  FINISHED: 'finished'
-};
+import { EVENT_STATUS } from '../config/statuses.js';
 
 const eventSchema = new mongoose.Schema(
   {

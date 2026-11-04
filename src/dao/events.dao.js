@@ -1,13 +1,29 @@
 import { Event } from '../models/Event.js';
 
-export const find = (filter, { sort, skip, limit }) =>
-  Event.find(filter).sort(sort).skip(skip).limit(limit);
+export class EventDAO {
+  findById(id) {
+    return Event.findById(id);
+  }
 
-export const count = (filter) => Event.countDocuments(filter);
+  findOne(filter) {
+    return Event.findOne(filter);
+  }
 
-export const findById = (id) => Event.findById(id);
+  find(filter = {}, { sort, skip, limit } = {}) {
+    return Event.find(filter).sort(sort).skip(skip).limit(limit);
+  }
 
-export const create = (eventData) => Event.create(eventData);
+  create(data) {
+    return Event.create(data);
+  }
 
-export const updateById = (id, eventData) =>
-  Event.findByIdAndUpdate(id, eventData, { new: true, runValidators: true });
+  update(id, data) {
+    return Event.findByIdAndUpdate(id, data, { new: true, runValidators: true });
+  }
+
+  count(filter = {}) {
+    return Event.countDocuments(filter);
+  }
+}
+
+export const eventDAO = new EventDAO();

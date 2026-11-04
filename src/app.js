@@ -2,7 +2,7 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import passport from 'passport';
 import { initializePassport } from './config/passport.config.js';
-import { errorHandler } from './middlewares/error.middleware.js';
+import { errorHandler, notFound } from './middlewares/error.middleware.js';
 import healthRouter from './routes/health.router.js';
 import eventsRouter from './routes/events.router.js';
 import sessionsRouter from './routes/sessions.router.js';
@@ -25,6 +25,7 @@ app.use('/api/sessions', sessionsRouter);
 app.use('/api/users', usersRouter);
 app.use('/api/tickets', ticketsRouter);
 
+app.use(notFound);
 app.use(errorHandler);
 
 export default app;

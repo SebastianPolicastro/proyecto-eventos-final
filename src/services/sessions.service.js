@@ -1,7 +1,6 @@
-import * as usersRepository from '../repositories/users.repository.js';
+import { userRepository } from '../repositories/users.repository.js';
 import { hashPassword, comparePassword } from '../utils/hash.js';
 import { AppError } from '../utils/AppError.js';
-import { toPublicUser } from '../utils/mappers.js';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD_LENGTH = 8;
@@ -26,27 +25,19 @@ export const register = async ({ first_name, last_name, email, password }) => {
     );
   }
 
-  const existingUser = await usersRepository.getByEmail(normalizedEmail);
+  const existingUser = await userRepository.findByEmail(normalizedEmail);
   if (existingUser) {
     throw new AppError('El email ya está registrado', 409);
   }
 
   const hashedPassword = await hashPassword(password);
 
-  try {
-    const newUser = await usersRepository.createUser({
-      first_name: first_name.trim(),
-      last_name: last_name.trim(),
-      email: normalizedEmail,
-      password: hashedPassword
-    });
-    return toPublicUser(newUser);
-  } catch (error) {
-    if (error.code === 11000) {
-      throw new AppError('El email ya está registrado', 409);
-    }
-    throw error;
-  }
+  return userRepository.createUser({
+    first_name: first_name.trim(),
+    last_name: last_name.trim(),
+    email: normalizedEmail,
+    password: hashedPassword
+  });
 };
 
 export const authenticate = async ({ email, password }) => {
@@ -54,12 +45,12 @@ export const authenticate = async ({ email, password }) => {
     throw new AppError('Faltan campos obligatorios', 400);
   }
 
-  const user = await usersRepository.getByEmail(email.trim().toLowerCase());
+  const user = await userRepository.findByEmail(email.trim().toLowerCase());
   const isValidPassword = user ? await comparePassword(password, user.password) : false;
 
   if (!isValidPassword) {
     throw new AppError('Credenciales inválidas', 401);
   }
 
-  return { id: String(user._id), email: user.email, role: user.role };
+  return user;
 };
