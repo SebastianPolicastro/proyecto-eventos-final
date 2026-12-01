@@ -6,3 +6,5 @@ export const connectDB = async () => {
   await mongoose.connect(env.MONGO_URL);
   logger.info('Conectado a MongoDB');
 };
+
+export const disconnectDB = () => mongoose.disconnect();
